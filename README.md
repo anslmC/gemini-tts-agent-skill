@@ -17,6 +17,7 @@ always means cloning the **entire repository folder**. Never copy only
 ```text
 /gemini-tts-agent-skill Generate a short, friendly voiceover with the Kore voice and a cheerful and friendly style. Narrate exactly: "Welcome to Gemini TTS Agent Skill. Generate expressive, natural-sounding voice narration directly through your AI coding agent. Just describe what you want to hear, and let the skill handle the rest." Save it as sample-voiceover.wav.
 ```
+https://github.com/user-attachments/assets/3ae7fe90-0f8a-4533-89ff-62223b540f60
 
 ## 2. Features
 
