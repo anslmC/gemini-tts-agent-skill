@@ -78,7 +78,7 @@ Once `MODULE_ROOT` is validated, derive every path from it:
 | Example configuration | `{MODULE_ROOT}/.env.example` |
 | Dependencies | `{MODULE_ROOT}/requirements.txt` |
 | Documentation | `{MODULE_ROOT}/docs/` |
-| Default output | `{MODULE_ROOT}/audio output/verification.wav` |
+| Default output directory | `{MODULE_ROOT}/audio output/` (filename selected per "Choosing the output filename" below) |
 
 ### Resolve the Python interpreter
 
@@ -138,12 +138,71 @@ Gather what is required, and skip questions whose answers the user already gave.
 | Speaker / voice | Yes | See `{MODULE_ROOT}/docs/speakers.md`. If the user has no preference, propose a documented prebuilt voice (for example `Kore`) and say you are using it. |
 | Style | No | Optional sustained delivery instruction, e.g. `cheerful and friendly`. See `{MODULE_ROOT}/docs/styles.md`. |
 | Expression | No | Optional inline tags in angle brackets, e.g. `<chuckle>`. See `{MODULE_ROOT}/docs/expressions.md`. |
-| Output filename | No | Defaults to `verification.wav`. Ask before generating unless the user already specified one. |
+| Output filename | No | If the user specified one, use it. Otherwise derive a descriptive filename from the narration request/transcript (see "Choosing the output filename" below) — never a fixed test filename, and do not ask the user to choose one unless they explicitly want control over it. |
 | Destination (`--output-dir`) | No | Output directory. Omit to use the default `{MODULE_ROOT}/audio output`. If the user specified a location, pass it through as-is (absolute, or relative to the current working directory); do not ask again. Ask before generating only if not specified and a custom location may be wanted. |
 
 Do not offer or accept options the CLI does not support. In particular,
 `--category` is accepted by the CLI for compatibility but is **not** a Gemini
 API parameter and is never applied — do not present it as a working feature.
+
+### Choosing the output filename
+
+Always pass `--output-name "<name>.wav"` explicitly when generating through
+this skill. Do not rely on the CLI's own default filename (`output.wav` when
+run standalone) and never use a fixed test filename as the normal default.
+Select the name with this priority:
+
+1. **User-provided filename wins.** Use it as given (subject only to the
+   sanitization and collision rules below). If the user gave a path, split it:
+   the directory part goes to `--output-dir` and only the bare basename goes
+   to `--output-name`. If it has no extension, `.wav` is appended; replace any
+   other extension with `.wav`.
+2. **Otherwise derive a descriptive name** from the narration's subject,
+   purpose, or content — usually two to five words taken from the user's
+   request and/or the transcript. Illustrative examples only (not a fixed
+   mapping):
+
+   | User request | Derived filename |
+   |---|---|
+   | "Create a voiceover introducing my new AI productivity tool." | `ai-productivity-tool-introduction.wav` |
+   | "Read this Python tutorial aloud." | `python-tutorial.wav` |
+   | "Make a welcome message for new users." | `welcome-message.wav` |
+   | "Narrate a YouTube video about AI." | `ai-video-narration.wav` |
+
+3. **Fallback:** if the narration has no obvious subject or purpose, use
+   `voiceover.wav`. Do not ask the user to choose a filename unless they
+   explicitly want control over it.
+
+**Sanitize the chosen stem** (whether derived or user-provided) before use —
+this needs no filename-generation dependency, just these rules:
+
+- Lowercase it; replace every run of characters outside `a-z0-9` with a single
+  hyphen. This removes/replaces invalid filesystem characters such as
+  `< > : " / \ | ? *`, spaces, underscores, and punctuation, and prevents any
+  directory traversal or path separators (the result is always a bare
+  filename — a directory part belongs in `--output-dir`, never in
+  `--output-name`).
+- Collapse repeated hyphens and trim leading/trailing hyphens, spaces, and
+  periods.
+- Keep it concise: truncate the stem to at most 50 characters, cutting at a
+  hyphen/word boundary where possible, then trim any trailing hyphen again.
+- If nothing usable remains after sanitization, use the fallback stem
+  `voiceover`.
+- Append exactly one `.wav` extension (strip a trailing `.wav` first, then
+  add it back).
+
+Example: a derived title like `AI: What's New in 2026?!` becomes
+`ai-what-s-new-in-2026.wav`.
+
+**Avoid collisions — never overwrite.** Before generating, check whether
+`<output-dir>/<filename>` already exists (the default
+`{MODULE_ROOT}/audio output`, or the directory from `--output-dir` when the
+user gave one). If it does, append `-2`, `-3`, … before `.wav`
+(e.g. `ai-productivity-tool-introduction-2.wav`) until you find a free name.
+The CLI also refuses to overwrite (exit code `3`), so if it reports the file
+already exists, increment the suffix and retry. Do not change the requested
+output directory to dodge a collision, and always report the final absolute
+path so any `-N` rename is visible to the user.
 
 ## Step 3 — Consult the bundled documentation
 
@@ -174,7 +233,7 @@ PowerShell:
   --speaker Kore `
   --style "cheerful and friendly" `
   --expression "<chuckle>" `
-  --output-name "verification.wav"
+  --output-name "descriptive-name.wav"
 ```
 
 bash / zsh:
@@ -185,7 +244,7 @@ bash / zsh:
   --speaker Kore \
   --style "cheerful and friendly" \
   --expression "<chuckle>" \
-  --output-name "verification.wav"
+  --output-name "descriptive-name.wav"
 ```
 
 Notes:
@@ -196,7 +255,10 @@ Notes:
 - `--output-name` must be a **bare `.wav` filename** (no path separators). The
   file is written inside the output directory: `{MODULE_ROOT}/audio output`
   by default, or the directory given with `--output-dir`. If the name has no
-  extension, `.wav` is appended; other extensions are rejected.
+  extension, `.wav` is appended; other extensions are rejected. Through this
+  skill, always pass the name selected per "Choosing the output filename"
+  (user-provided, derived, sanitized, collision-checked), combined with
+  `--output-dir "<path>"` when the user requested a custom destination.
 - `--output-dir` is optional. Omit it for the default
   `{MODULE_ROOT}/audio output`. When the user specified a destination, pass
   it directly as `--output-dir "<path>"` (for example `--output-dir "D:\Voiceovers"`);
@@ -216,27 +278,31 @@ that JSON rather than assuming the location.
 Verify the generated file exists and is non-empty (size greater than zero
 bytes), then report its final **absolute** path to the user.
 
-**Default output:** `{MODULE_ROOT}/audio output/verification.wav`
-
-Before generating, ask whether the user wants a different filename or
-destination, unless they already specified one. Do not ask unnecessary
-questions when the user has already provided a filename or destination.
+**Default output:** `{MODULE_ROOT}/audio output/<selected-filename>.wav`,
+where `<selected-filename>` is chosen per "Choosing the output filename"
+above (user-provided, otherwise derived from the narration, falling back to
+`voiceover.wav`). Do not ask the user to choose a filename unless they
+explicitly want control over it, and do not ask unnecessary questions when
+the user has already provided a filename or destination.
 
 Pass any requested destination directly to the CLI — do not generate into
 the default directory and copy afterwards:
 
 1. If the user specified an output directory, add
    `--output-dir "<requested path>"` (absolute, or relative to the current
-   working directory), together with `--output-name "<filename>.wav"` when
-   they also specified a filename. The CLI creates the directory if it does
+   working directory) together with the selected
+   `--output-name "<filename>.wav"`. The CLI creates the directory if it does
    not exist, and `--output-name` must still be a bare `.wav` filename (no
    path separators — the directory part belongs in `--output-dir`, never in
    `--output-name`).
 2. If the user did not specify a destination, omit `--output-dir` so the
-   default `{MODULE_ROOT}/audio output` is used.
-3. Never silently overwrite an existing file: the CLI refuses to overwrite.
-   If it reports the output file already exists, pick a new
-   `--output-name` or ask the user before replacing.
+   default `{MODULE_ROOT}/audio output` is used, still passing the selected
+   `--output-name`.
+3. Never overwrite an existing file: before generating, check for a collision
+   in the target directory and, if the selected name is taken, append `-2`,
+   `-3`, … until free (the CLI also refuses to overwrite; if it reports the
+   output file already exists, increment the suffix and retry — do not replace
+   the existing file and do not change the output directory).
 4. Verify the final file (`output_path` from the CLI JSON) exists and is
    non-empty (size greater than zero bytes).
 5. Always report the final **absolute** output path to the user.
@@ -250,7 +316,7 @@ The CLI exits non-zero and prints a JSON error object (`status`, `error_type`,
 |---|---|---|
 | `0` | Success | Report the absolute output path. |
 | `2` | Argument parsing error | Fix missing/invalid flags. |
-| `3` | Validation error | Common causes: empty `--text`, malformed `--expression`, non-`.wav` or path-like `--output-name`, or the output file already exists. Choose a new filename; automatic renaming is disabled. |
+| `3` | Validation error | Common causes: empty `--text`, malformed `--expression`, non-`.wav` or path-like `--output-name`, or the output file already exists. For a collision, increment the `-2`, `-3`, … suffix (the CLI's automatic renaming is disabled, so the skill selects the next free name) and retry; never overwrite. |
 | `4` | Configuration error | Missing API key or client init failure — revisit Step 1. |
 | `5` | Generation error | The API call failed or returned no audio. Surface the message. |
 | `6` | Output error | The file could not be written (for example, an inaccessible `--output-dir`). Check the output directory is writable. |
@@ -267,4 +333,10 @@ The CLI exits non-zero and prints a JSON error object (`status`, `error_type`,
 - Never ask the user to paste an API key into chat, and never paste, print, or
   log API keys. Never overwrite an existing `{MODULE_ROOT}/.env`.
 - Do not silently overwrite files; verify the output exists and is non-empty.
+- Always pass an explicit, sanitized `--output-name`: the user's filename if
+  given, otherwise a short descriptive name derived from the narration
+  (lowercase, hyphen-separated, at most 50 characters, `.wav` extension),
+  falling back to `voiceover.wav` — never a fixed test filename. If the name
+  is taken in the target directory, append `-2`, `-3`, … instead of
+  overwriting.
 - Report the final absolute path.

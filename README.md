@@ -369,11 +369,13 @@ prints a JSON object including the absolute `output_path`, `bytes`, and
 ## 8. Configuring the Audio Output Directory
 
 By default, generated WAV files are saved in
-`gemini-tts-module/audio output/` inside the skill folder (through the
-skill, the default filename is `verification.wav`; the CLI's own default is
-`output.wav`). Use `--output-dir` to save anywhere else — the directory is
-created automatically when necessary, and existing files are never silently
-overwritten.
+`gemini-tts-module/audio output/` inside the skill folder. Through the skill,
+the filename is chosen from the narration (the user's filename if given,
+otherwise a short descriptive name such as `python-tutorial.wav`, falling
+back to `voiceover.wav`); the standalone CLI's own default, when run without
+`--output-name`, is `output.wav`. Use `--output-dir` to save anywhere else —
+the directory is created automatically when necessary, and existing files are
+never overwritten (the skill picks the next free `-2`, `-3`, … name instead).
 
 **Example 1: Default output**
 
@@ -433,7 +435,9 @@ want the file, for example when invoking `/gemini-tts-agent-skill`:
 The skill passes your requested location directly via `--output-dir` (no
 generate-then-copy step), verifies the file exists and is non-empty, and
 reports the final absolute path. If you do not specify a destination, the
-default `gemini-tts-module/audio output/` is used.
+default `gemini-tts-module/audio output/` is used. If you do not specify a
+filename, the skill derives a descriptive one from the narration (falling
+back to `voiceover.wav`) and passes it via `--output-name`.
 
 ## 9. Updating
 
