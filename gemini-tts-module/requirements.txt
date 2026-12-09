@@ -1,0 +1,2 @@
+# Verified with google-genai 3.8.0 on Python 3.13.
+google-genai==3.8.0

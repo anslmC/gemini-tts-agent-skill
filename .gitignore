@@ -1,0 +1,58 @@
+# --- Secrets and local configuration ---
+# Real keys live in .env and must never be committed.
+.env
+.env.*
+!.env.example
+
+# --- Python bytecode ---
+__pycache__/
+*.py[cod]
+*$py.class
+
+# --- Virtual environments ---
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# --- Build and distribution artifacts ---
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+sdist/
+
+# --- Test and type-check caches ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+nosetests.xml
+
+# --- IDE and editor clutter ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*.sublime-workspace
+
+# --- OS clutter ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Generated audio ---
+# Keep the bundled module's "audio output" directory itself, but never commit generated WAVs.
+gemini-tts-module/audio output/*
+!gemini-tts-module/audio output/.gitkeep
+*.wav
+# Exception: the committed README demo sample (genuine generated audio).
+!demo/sample-voiceover.wav
