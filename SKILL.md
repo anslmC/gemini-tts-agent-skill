@@ -79,6 +79,7 @@ Once `MODULE_ROOT` is validated, derive every path from it:
 | Dependencies | `{MODULE_ROOT}/requirements.txt` |
 | Documentation | `{MODULE_ROOT}/docs/` |
 | Default output directory | `{MODULE_ROOT}/audio output/` (filename selected per "Choosing the output filename" below) |
+| Generation cache | `{MODULE_ROOT}/.tts-cache/` (git-ignored; keyed by model + text incl. expression tags + speaker + style — see Step 4) |
 
 ### Resolve the Python interpreter
 
@@ -202,7 +203,10 @@ user gave one). If it does, append `-2`, `-3`, … before `.wav`
 The CLI also refuses to overwrite (exit code `3`), so if it reports the file
 already exists, increment the suffix and retry. Do not change the requested
 output directory to dodge a collision, and always report the final absolute
-path so any `-N` rename is visible to the user.
+path so any `-N` rename is visible to the user. Collision retries under a
+`-N` name are free when the line was generated before: the CLI cache is
+keyed by text + voice + style (+ model), not by filename, so the retry
+copies the cached WAV without another API call (see Step 4).
 
 ## Step 3 — Consult the bundled documentation
 
@@ -268,10 +272,22 @@ Notes:
   into the default directory and copy afterwards.
 - `--category` is accepted but not applied (reported with a warning); avoid
   using it.
+- **Generation cache (default on).** The CLI caches each WAV at
+  `{MODULE_ROOT}/.tts-cache/<hash>.wav`, keyed by model + exact text
+  (including composed `<...>` expression tags) + speaker + style — *not* by
+  filename or output directory. Re-running the identical line therefore
+  copies the cached audio with no API call (and no API key needed), even to
+  a new `--output-name`/`--output-dir`. Leave caching on unless the user
+  explicitly wants a fresh take: then pass `--no-cache` (bypasses lookup
+  and storage). `--cache-dir "<path>"` relocates the cache. Never delete or
+  hand-edit `{MODULE_ROOT}/.tts-cache/` unless the user asks to clear it.
 
 On success the CLI prints a JSON object to stdout that includes an absolute
-`output_path`, `bytes`, and `warnings`, and exits `0`. Read `output_path` from
-that JSON rather than assuming the location.
+`output_path`, `bytes`, `warnings`, and `cache` (`"hit"` when the WAV was
+copied from cache, `"miss"` when the API was called and the result stored,
+`"disabled"` under `--no-cache`), and exits `0`. Read `output_path` from
+that JSON rather than assuming the location, and when reporting a hit you
+may note that no API call was spent.
 
 ## Step 5 — Verify and handle the output location
 
@@ -333,6 +349,10 @@ The CLI exits non-zero and prints a JSON error object (`status`, `error_type`,
 - Never ask the user to paste an API key into chat, and never paste, print, or
   log API keys. Never overwrite an existing `{MODULE_ROOT}/.env`.
 - Do not silently overwrite files; verify the output exists and is non-empty.
+- Leave the generation cache on by default: an identical re-run (same text,
+  voice, style, expression, model) is a cache hit with no API call, even
+  under a `-2` collision filename. Use `--no-cache` only when the user
+  explicitly wants a fresh take.
 - Always pass an explicit, sanitized `--output-name`: the user's filename if
   given, otherwise a short descriptive name derived from the narration
   (lowercase, hyphen-separated, at most 50 characters, `.wav` extension),

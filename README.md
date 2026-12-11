@@ -19,6 +19,16 @@ always means cloning the **entire repository folder**. Never copy only
 ```
 https://github.com/user-attachments/assets/3ae7fe90-0f8a-4533-89ff-62223b540f60
 
+> **First-timers — where does the file go, and what does a re-run cost?**
+> By default the WAV lands in `<skill-folder>/gemini-tts-module/audio output/`
+> (an absolute path beside the bundled module, whatever directory you run
+> commands from); through the skill the agent reports the exact absolute path
+> when it finishes. And re-running the *same line in the same voice* does not
+> spend another API call: generations are cached locally by text + voice +
+> style (+ model), so a re-run just copies the cached WAV — even to a new
+> filename. See [§8](#8-configuring-the-audio-output-directory) and the
+> caching note there; `--no-cache` (CLI) forces a fresh call.
+
 ## 2. Features
 
 The root `SKILL.md` (skill name `gemini-tts-agent-skill`, invocation
@@ -35,7 +45,10 @@ agent to:
 - read the bundled documentation before choosing speakers, styles, or tags;
 - run the bundled `tts.py` CLI (never reimplement synthesis);
 - verify the generated WAV exists and is non-empty, and report its final
-  absolute output path.
+  absolute output path;
+- reuse the local generation cache: re-running the identical text + voice +
+  style (+ model) copies the cached WAV instead of spending another API
+  call (the CLI result reports `"cache": "hit"`).
 
 The bundled module in `gemini-tts-module/` contains the complete Python
 implementation: `tts.py` (the CLI), `requirements.txt` (pinned
@@ -280,6 +293,21 @@ The agent then gathers only missing details (text, speaker, optional style,
 expression, filename/destination), reads the bundled docs, runs the CLI,
 verifies the WAV, and reports the final absolute path.
 
+**Where the WAV goes by default:** `<skill-folder>/gemini-tts-module/audio
+output/<filename>.wav` — inside the skill folder you cloned, regardless of
+your current working directory (the skill derives a descriptive filename
+from the narration unless you name one; the standalone CLI defaults to
+`output.wav`). Say a destination (e.g. "save it to `D:\Voiceovers` as
+`intro.wav`") to put it anywhere else; full rules in
+[§8](#8-configuring-the-audio-output-directory).
+
+**Re-runs are cached:** generating the identical text with the same voice,
+style, expression, and model again copies the cached WAV from
+`gemini-tts-module/.tts-cache/` — no new API call, even under a different
+filename (the skill's `-2` collision suffix therefore costs nothing extra).
+A cache hit doesn't even need an API key configured. Force a fresh call
+with the CLI's `--no-cache` flag; delete `.tts-cache/` to clear the cache.
+
 ## 6. Configuration
 
 Configuration lives inside the bundled module of your cloned copy — no
@@ -361,11 +389,15 @@ python3 "gemini-tts-module/tts.py" \
 | `--expression` | No | One or more inline `<...>` vocal tags, e.g. `<chuckle>`. See `gemini-tts-module/docs/expressions.md`. |
 | `--output-name` | No | Bare `.wav` filename inside the output directory. Default `output.wav`. |
 | `--output-dir` | No | Output directory for the WAV. Absolute paths used as given; relative paths resolve against the current working directory; created if missing. Default: `gemini-tts-module/audio output/`. |
+| `--no-cache` | No | Bypass the generation cache entirely (no lookup, no store) and always make a fresh API call. By default an identical text + voice + style (+ model) re-run is copied from cache with no API call. |
+| `--cache-dir` | No | Directory for cached WAVs (hashed by model + text + voice + style). Default: `gemini-tts-module/.tts-cache/`. |
 | `--category` | No | Accepted for compatibility only; **not** a Gemini API parameter and never applied. |
 
 Full reference: `gemini-tts-module/docs/arguments.md`. On success the CLI
-prints a JSON object including the absolute `output_path`, `bytes`, and
-`warnings`, and exits `0`.
+prints a JSON object including the absolute `output_path`, `bytes`,
+`warnings`, and `cache` (`"hit"` / `"miss"` / `"disabled"`, plus `cache_path`
+when caching is on), and exits `0`. Run `tts.py --help` for the default
+output location and cache flags at a glance.
 
 ## 8. Configuring the Audio Output Directory
 
@@ -426,6 +458,21 @@ Path rules:
 - On success the CLI prints the exact absolute `output_path` as JSON.
 - Generated WAVs are git-ignored (wherever they land inside the repo).
 
+**Caching — re-running the same line costs no API call.** Every successful
+generation is also stored under `gemini-tts-module/.tts-cache/`, keyed by a
+hash of the model + the exact text (including any `<...>` expression tags) +
+speaker + style. Asking for the identical generation again — even with a
+different `--output-name` or `--output-dir` — copies that cached WAV to the
+new path (`"cache": "hit"` in the JSON) instead of calling Gemini again, and
+works without an API key. Changing any of text, voice, style, expression, or
+model is a miss (`"cache": "miss"`) and calls the API as before; the output
+filename/directory never affect the key. `--output-name` collisions still
+fail (exit `3`, never overwrite) — pick the next free name, and the cache
+makes that retry free. Use `--no-cache` to force a fresh API call (nothing
+is read from or written to the cache), `--cache-dir <path>` to relocate the
+cache, or delete `gemini-tts-module/.tts-cache/` to clear it. Cache writes
+are best-effort: if storing fails, generation still succeeds with a warning.
+
 **Requesting a custom destination through the skill:** just say where you
 want the file, for example when invoking `/gemini-tts-agent-skill`:
 
@@ -473,6 +520,7 @@ automatically; others need a restart).
 | Exit code `2` | Argument parsing error. | Check required flags; see `gemini-tts-module/docs/arguments.md`. |
 | Exit code `5` | Gemini API call failed or returned no audio. | Surface the CLI's error message; check the speaker is a documented voice (`gemini-tts-module/docs/speakers.md`). |
 | Exit code `6` | Output file could not be written. | Check the output directory (`--output-dir`, or the default `gemini-tts-module/audio output/`) exists or is creatable and writable. |
+| Second run of the same line returns instantly / `"cache": "hit"` | Expected: identical text + voice + style (+ model) was copied from `gemini-tts-module/.tts-cache/` instead of a new API call. | Normal — no API cost was spent. Force a fresh take with `--no-cache`, or delete `.tts-cache/` to clear all cached audio. |
 | Wrong skill loads | Another skill named `gemini-tts-agent-skill` earlier in search order. | Remove or rename the conflicting skill. |
 
 To uninstall, delete the cloned `gemini-tts-agent-skill` folder. Your `.env`

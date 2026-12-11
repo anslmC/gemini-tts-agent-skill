@@ -30,6 +30,8 @@ python "<MODULE_ROOT>/tts.py" `
 | `--expression` | No | Inline text (`<...>`) | One or more inline vocal tags appended to the transcript. |
 | `--output-name` | No | **None** (our argument) | Bare `.wav` filename inside the output directory (default `output.wav`). |
 | `--output-dir` | No | **None** (our argument) | Output directory for the WAV. Absolute paths used as given; relative paths resolve against the caller's current working directory; created if missing. Default: the module's `audio output` directory. |
+| `--no-cache` | No | **None** (our argument) | Bypass the generation cache (no lookup, no store); always make a fresh API call. |
+| `--cache-dir` | No | **None** (our argument) | Directory for cached WAVs. Default: the module's `.tts-cache` directory. |
 
 ## API surface and version
 
@@ -131,6 +133,36 @@ Our own argument, not a Gemini field. Behavior:
   fails with a validation error (exit code `3`); automatic renaming is
   disabled.
 
+### Caching (`--no-cache`, `--cache-dir`)
+
+Our own argument, not a Gemini field. Behavior:
+
+- **Key:** a SHA-256 hash of the canonical JSON of `{model, text, speaker,
+  style}`, where `text` is the transcript *including* any composed
+  `<...>` expression tags and `speaker`/`style` are the normalized values.
+  `--category` is excluded (it is never sent to the API), as are
+  `--output-name` and `--output-dir` — so the same line re-rendered to a
+  different filename or directory is still a hit.
+- **Hit:** if `<cache-dir>/<hash>.wav` exists and is non-empty, its bytes
+  are copied to the output path and the command succeeds with
+  `"cache": "hit"` — **no API call is made and no API key is required**.
+  An empty/corrupt entry is treated as a miss and regenerated.
+- **Miss:** the API is called as before, the WAV is written to the output
+  path, and a copy is stored in the cache (`"cache": "miss"`). Cache
+  writes are atomic (temp file + rename) and best-effort: if storing
+  fails, generation still succeeds and a warning is added to `warnings`.
+- **`--no-cache`** disables both lookup and storage and reports
+  `"cache": "disabled"` with `"cache_path": null` — every run makes a
+  fresh API call. Use it when the user explicitly wants a new take.
+- **`--cache-dir`** overrides the cache location (absolute, or relative to
+  the caller's current working directory; created if missing). Default:
+  `<MODULE_ROOT>/.tts-cache/` (git-ignored). Delete that directory to
+  clear the cache.
+- The never-overwrite rule is unchanged and checked **first**: if the
+  target file already exists the command fails (exit code `3`) before any
+  cache lookup, so pick a new `--output-name` — the retry is then usually
+  a free cache hit.
+
 ## Output
 
 On success the command prints one JSON object to stdout and exits `0`:
@@ -149,12 +181,17 @@ On success the command prints one JSON object to stdout and exits `0`:
   "category": null,
   "category_applied": false,
   "mime_type": "audio/wav",
-  "warnings": []
+  "warnings": [],
+  "cache": "miss",
+  "cache_path": "<MODULE_ROOT>/.tts-cache/<hash>.wav"
 }
 ```
 
 `output_path` is absolute. `mime_type` comes from the API response (WAV by
-default for unary `generateContent` requests).
+default for unary `generateContent` requests); on a cache hit it is
+`audio/wav`. `cache` is `"hit"` (copied from cache, no API call), `"miss"`
+(API called and result stored), or `"disabled"` (`--no-cache`); `cache_path`
+is the cache file path, or `null` when caching is disabled.
 
 ## Error behavior
 

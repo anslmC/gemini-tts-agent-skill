@@ -49,6 +49,9 @@ nosetests.xml
 Thumbs.db
 desktop.ini
 
+# --- TTS generation cache (keyed by model + text + voice + style) ---
+gemini-tts-module/.tts-cache/
+
 # --- Generated audio ---
 # Keep the bundled module's "audio output" directory itself, but never commit generated WAVs.
 gemini-tts-module/audio output/*
